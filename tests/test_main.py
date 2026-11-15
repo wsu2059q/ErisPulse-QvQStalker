@@ -168,13 +168,12 @@ async def test_request_speak_ok_and_degrade():
     await main2.on_unload({})
 
 
-async def test_judge_uses_qvqchat_chat_with_model_fallback():
+async def test_judge_passes_model_directly():
+    """QvQChat.chat 已正式支持 model 参数：judge_model 直接透传，一次调用成功。"""
     calls = []
 
     async def chat_handler(**kwargs):
         calls.append(kwargs)
-        if "model" in kwargs:
-            raise TypeError("unexpected keyword 'model'")
         return "是"
 
     sdk = FakeSDK(handlers={("QvQChat", "chat"): chat_handler})
@@ -187,8 +186,8 @@ async def test_judge_uses_qvqchat_chat_with_model_fallback():
     result = await main.qvq_decision(ctx={"chat_key": GKEY, "text": "聊聊",
                                           "is_group": True})
     assert result["decision"] == "speak"  # L2 升级 + L5 判断「是」
-    assert any("model" in c for c in calls)      # 第一次带 judge_model
-    assert any("model" not in c for c in calls)  # TypeError 后去掉重试
+    assert len(calls) == 1
+    assert calls[0].get("model") == "gpt-4o-mini"
     await main.on_unload({})
 
 

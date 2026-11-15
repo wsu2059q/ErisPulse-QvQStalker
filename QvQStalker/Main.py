@@ -46,7 +46,7 @@ from .fewshot import FewShotPools
 from .observe import MessageWindow
 from .proactive import ProactiveLoop, UrgeState
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 OBSERVE_EVENT = "qvq.observe"
 REPLIED_EVENT = "qvq.replied"
@@ -524,7 +524,7 @@ class Main(BaseModule):
     # ==================== L5 小模型入口 ====================
 
     async def _judge(self, prompt: str) -> str:
-        """经 QvQChat.chat 服务单问判断；judge_model 预留（服务不支持该参数时自动去掉重试）。"""
+        """经 QvQChat.chat 服务单问判断（judge_model 为空则由对方模型池自选）。"""
         if self.sdk is None:
             return ""
         cfg = self._cfg()
@@ -534,14 +534,6 @@ class Main(BaseModule):
             kwargs["model"] = judge_model
         try:
             return await self.sdk.module.call("QvQChat", "chat", **kwargs)
-        except TypeError:
-            # 目标服务不接受 model 参数（当前 QvQChat.chat 签名）——去掉重试
-            kwargs.pop("model", None)
-            try:
-                return await self.sdk.module.call("QvQChat", "chat", **kwargs)
-            except Exception as e:
-                self.logger.warning(f"judge call failed: {e}")
-                return ""
         except Exception as e:
             self.logger.warning(f"judge call failed: {e}")
             return ""
