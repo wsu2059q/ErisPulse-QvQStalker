@@ -46,7 +46,7 @@ from .fewshot import FewShotPools
 from .observe import MessageWindow
 from .proactive import ProactiveLoop, UrgeState
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 OBSERVE_EVENT = "qvq.observe"
 REPLIED_EVENT = "qvq.replied"
