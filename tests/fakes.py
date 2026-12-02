@@ -21,6 +21,19 @@ class FakeStorage:
     def keys(self):
         return list(self._data)
 
+    # 异步接口（模块经 aget/aset/adelete 访问存储）
+    async def aget(self, key, default=None):
+        return self._data.get(key, default)
+
+    async def aset(self, key, value):
+        self._data[key] = value
+
+    async def adelete(self, key):
+        self._data.pop(key, None)
+
+    async def aget_all_keys(self):
+        return list(self._data)
+
 
 class FakeLogger:
     def __init__(self):

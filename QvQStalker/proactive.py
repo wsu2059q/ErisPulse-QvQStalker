@@ -196,7 +196,7 @@ class ProactiveLoop:
 
         if self.is_asleep(cfg, now):
             return {"checked": 0, "spoke": False, "chat_key": "", "skipped": {"*": "asleep"}}
-        daily = self._daily(now)
+        daily = await self._daily(now)
         global_max = int(getattr(cfg, "global_max_per_day", 3) or 0)
         if global_max > 0 and int(daily.get("global", 0)) >= global_max:
             return {"checked": 0, "spoke": False, "chat_key": "", "skipped": {"*": "global_daily_limit"}}
@@ -205,7 +205,7 @@ class ProactiveLoop:
         min_silence = float(getattr(cfg, "min_silence_hours", 6) or 0) * 3600
         per_chat_daily = int(getattr(cfg, "per_chat_daily", 1) or 1)
         cooldown = float(getattr(cfg, "unreplied_cooldown_hours", 12) or 0) * 3600
-        last_speak = self._last_speak_map()
+        last_speak = await self._last_speak_map()
 
         candidates: list[tuple[str, float]] = []
         for chat_key in self._candidate_keys():
@@ -261,7 +261,7 @@ class ProactiveLoop:
 # H8：主动发言同样带语气锚（模仿口吻，不照抄内容）
         if self.fewshot is not None and bool(getattr(self._cfg_get(), "fewshot_enabled", True)):
             try:
-                examples = self.fewshot.examples_for(chat_key)
+                examples = await self.fewshot.examples_for(chat_key)
                 if examples:
                     from . import texts as _texts
                     prompt += "\n\n" + _texts.t(
@@ -285,56 +285,56 @@ class ProactiveLoop:
 
         # 成功：冲动释放 + 计数 + 记录开口时间（未回复冷却判断依据）
         self.urge.reset(chat_key)
-        self._bump_daily(chat_key, now)
-        self._record_speak(chat_key, now)
+        await self._bump_daily(chat_key, now)
+        await self._record_speak(chat_key, now)
         self._log("info", texts.t("proactive_sent", chat_key=chat_key, urge=urge))
         return True
 
     # ==================== 持久化（storage 优先，内存兜底） ====================
 
-    def _store_get(self, key: str, default):
+    async def _store_get(self, key: str, default):
         try:
             storage = getattr(self.sdk, "storage", None)
             if storage is not None:
-                return storage.get(key, default)
+                return await storage.aget(key, default)
         except Exception:
             pass
         return self._memory.get(key, default)
 
-    def _store_set(self, key: str, value) -> None:
+    async def _store_set(self, key: str, value) -> None:
         try:
             storage = getattr(self.sdk, "storage", None)
             if storage is not None:
-                storage.set(key, value)
+                await storage.aset(key, value)
                 return
         except Exception:
             pass
         self._memory[key] = value
 
-    def _daily(self, now: float) -> dict:
+    async def _daily(self, now: float) -> dict:
         date = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
-        data = self._store_get(DAILY_KEY.format(date=date), {})
+        data = await self._store_get(DAILY_KEY.format(date=date), {})
         return data if isinstance(data, dict) else {}
 
-    def _bump_daily(self, chat_key: str, now: float) -> None:
+    async def _bump_daily(self, chat_key: str, now: float) -> None:
         date = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
         key = DAILY_KEY.format(date=date)
-        data = self._daily(now)
+        data = await self._daily(now)
         data["global"] = int(data.get("global", 0) or 0) + 1
         chats = data.get("chats")
         chats = chats if isinstance(chats, dict) else {}
         chats[chat_key] = int(chats.get(chat_key, 0) or 0) + 1
         data["chats"] = chats
-        self._store_set(key, data)
+        await self._store_set(key, data)
 
-    def _last_speak_map(self) -> dict:
-        data = self._store_get(LAST_SPEAK_KEY, {})
+    async def _last_speak_map(self) -> dict:
+        data = await self._store_get(LAST_SPEAK_KEY, {})
         return data if isinstance(data, dict) else {}
 
-    def _record_speak(self, chat_key: str, now: float) -> None:
-        data = self._last_speak_map()
+    async def _record_speak(self, chat_key: str, now: float) -> None:
+        data = await self._last_speak_map()
         data[chat_key] = now
-        self._store_set(LAST_SPEAK_KEY, data)
+        await self._store_set(LAST_SPEAK_KEY, data)
 
     def _log(self, level: str, message: str) -> None:
         logger = self.logger

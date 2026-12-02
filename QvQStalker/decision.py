@@ -210,7 +210,7 @@ class DecisionProvider:
 # H8 few-shot：池里有足够样例时给判定模型一个语气锚（开关可关）
         if self.fewshot is not None and bool(getattr(cfg, "fewshot_enabled", True)):
             try:
-                examples = self.fewshot.examples_for(chat_key)
+                examples = await self.fewshot.examples_for(chat_key)
                 if examples:
                     prompt += "\n\n" + texts.t(
                         "fewshot_style_note",

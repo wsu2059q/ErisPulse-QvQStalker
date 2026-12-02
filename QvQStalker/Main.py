@@ -375,7 +375,7 @@ class Main(BaseModule):
 # H8：他人消息到达 = 潜在回应，尝试收编 pending 的 bot 发言
             if self.fewshot is not None:
                 try:
-                    self.fewshot.record_reaction(chat_key, entry["ts"])
+                    await self.fewshot.record_reaction(chat_key, entry["ts"])
                 except Exception:
                     pass
         except Exception as e:
@@ -394,7 +394,7 @@ class Main(BaseModule):
             chat_key = str(data.get("chat_key") or "")
             reply = str(data.get("reply") or "")
             if chat_key and reply:
-                self.fewshot.record_bot_reply(chat_key, reply)
+                await self.fewshot.record_bot_reply(chat_key, reply)
         except Exception as e:
             try:
                 self.logger.debug(f"replied handler error: {e}")
@@ -407,7 +407,7 @@ class Main(BaseModule):
         """观测出口：双池状态 + 指定群的样例（group= 群号）。"""
         if self.fewshot is None:
             return {"ok": False, "error": "fewshot not ready"}
-        status = self.fewshot.status()
+        status = await self.fewshot.status()
         return {"ok": True, **status}
 
     async def qvq_decision(self, ctx: dict | None = None, **_) -> dict:

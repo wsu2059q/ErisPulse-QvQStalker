@@ -11,8 +11,8 @@
   自然周轮换（写入与读取时惰性裁剪）。
 
 消费：decision 判定提示词与 proactive 主动发言注入「语气参考」；
-另提供 ``fewshot`` 约定服务供观测/其它模块取用。准入与池操作全部纯同步、
-失败静默（样例系统绝不能影响主流程）。
+另提供 ``fewshot`` 约定服务供观测/其它模块取用。storage 访问走异步接口
+（aget/aset/adelete），池操作失败静默（样例系统绝不能影响主流程）。
 """
 
 from __future__ import annotations
@@ -62,15 +62,15 @@ class FewShotPools:
 
     # ==================== 存取兜底 ====================
 
-    def _get(self, key: str, default):
+    async def _get(self, key: str, default):
         try:
-            return self.storage.get(key, default)
+            return await self.storage.aget(key, default)
         except Exception:
             return default
 
-    def _set(self, key: str, value) -> None:
+    async def _set(self, key: str, value) -> None:
         try:
-            self.storage.set(key, value)
+            await self.storage.aset(key, value)
         except Exception as e:
             if self.logger is not None:
                 try:
@@ -78,68 +78,71 @@ class FewShotPools:
                 except Exception:
                     pass
 
+    async def _delete(self, key: str) -> None:
+        try:
+            await self.storage.adelete(key)
+        except Exception:
+            pass
+
     @staticmethod
     def _entry(text: str, chat_key: str, ts: float) -> dict:
         return {"text": str(text), "chat_key": str(chat_key), "ts": float(ts)}
 
     # ==================== 写入 ====================
 
-    def record_bot_reply(self, chat_key: str, text: str, ts: float | None = None) -> bool:
+    async def record_bot_reply(self, chat_key: str, text: str, ts: float | None = None) -> bool:
         """机器人发言入待判定（每会话只保留最新一条 pending）。"""
         text = str(text or "").strip()
         # 多段回复取第一段（语气句通常在开头）
         first_line = text.split("\n", 1)[0].strip()
         if not qualified_text(first_line):
             return False
-        self._set(
+        await self._set(
             PENDING_PREFIX + str(chat_key or ""),
             self._entry(first_line, chat_key, ts if ts else time.time()),
         )
         return True
 
-    def record_reaction(self, chat_key: str, ts: float | None = None) -> bool:
+    async def record_reaction(self, chat_key: str, ts: float | None = None) -> bool:
         """他人消息到达：若命中该会话 pending 的反响窗口则收编入池。"""
         chat_key = str(chat_key or "")
         key = PENDING_PREFIX + chat_key
-        pending = self._get(key, None)
+        pending = await self._get(key, None)
         if not isinstance(pending, dict):
             return False
         now = float(ts if ts else time.time())
-        try:
-            self.storage.delete(key)
-        except Exception:
-            pass
+        await self._delete(key)
         if not (0 <= now - float(pending.get("ts") or 0) <= REACTION_WINDOW):
             return False
-        return self._admit(str(pending.get("text") or ""), chat_key, now)
+        return await self._admit(str(pending.get("text") or ""), chat_key, now)
 
-    def _admit(self, text: str, chat_key: str, ts: float) -> bool:
+    async def _admit(self, text: str, chat_key: str, ts: float) -> bool:
         if not qualified_text(text):
             return False
         admitted = False
 # 基准池：固定锚，满员即封池（不再轮换，防语气漂移）
-        base = self._get(BASE_KEY, [])
+        base = await self._get(BASE_KEY, [])
         if isinstance(base, list) and len(base) < self.base_cap:
             base.append(self._entry(text, chat_key, ts))
-            self._set(BASE_KEY, base)
+            await self._set(BASE_KEY, base)
             admitted = True
 # 增量池：按群、只留最近 7 天、容量裁剪
         if self.inc_cap > 0:
             inc_key = INC_PREFIX + group_of(chat_key)
-            inc = [e for e in self._get(inc_key, []) if isinstance(e, dict)]
+            inc = [e for e in await self._get(inc_key, []) if isinstance(e, dict)]
             inc.append(self._entry(text, chat_key, ts))
             inc = [e for e in inc if ts - float(e.get("ts") or 0) <= WEEK_SECONDS]
             inc = inc[-self.inc_cap:]
-            self._set(inc_key, inc)
+            await self._set(inc_key, inc)
         return admitted or self.inc_cap > 0
 
     # ==================== 读取 ====================
 
-    def examples_for(self, chat_key: str, limit: int = 6) -> list[str]:
+    async def examples_for(self, chat_key: str, limit: int = 6) -> list[str]:
         """基准池 + 本群增量池的语气样例；不足 MIN_POOL_TO_INJECT 条返回空。"""
         texts: list[str] = []
         seen: set[str] = set()
-        base = self._get(BASE_KEY, [])
+        base = await self._get(BASE_KEY, [])
         if isinstance(base, list):
             for entry in base:
                 text = str(entry.get("text") or "")
@@ -147,7 +150,7 @@ class FewShotPools:
                     seen.add(text)
                     texts.append(text)
         now = time.time()
-        inc = self._get(INC_PREFIX + group_of(chat_key), [])
+        inc = await self._get(INC_PREFIX + group_of(chat_key), [])
         if isinstance(inc, list):
             fresh = [
                 str(e.get("text") or "")
@@ -162,8 +165,8 @@ class FewShotPools:
             return []
         return texts[: max(1, int(limit))]
 
-    def status(self) -> dict:
-        base = self._get(BASE_KEY, [])
+    async def status(self) -> dict:
+        base = await self._get(BASE_KEY, [])
         return {
             "base": len(base) if isinstance(base, list) else 0,
             "base_cap": self.base_cap,
