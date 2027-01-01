@@ -443,10 +443,15 @@ class Main(BaseModule):
         reason = f"[QvQStalker] {reason or texts.t('request_speak_default_reason')}"
         prompt = prompt or (self.window.snapshot_text(chat_key) if self.window else "")
         try:
-            await self.sdk.module.call(
+            result = await self.sdk.module.call(
                 "QvQChat", "speak",
                 chat_key=chat_key, reason=reason, prompt=prompt,
+                structured=True,
             )
+            if isinstance(result, dict) and not result.get("ok"):
+                return {"ok": False, "chat_key": chat_key, "error": str(result.get("reply") or "denied")}
+            if not isinstance(result, dict) and not str(result or "").strip():
+                return {"ok": False, "chat_key": chat_key, "error": "empty reply"}
             return {"ok": True, "chat_key": chat_key}
         except Exception as e:
             self.logger.warning(texts.t("request_speak_failed", error=e))

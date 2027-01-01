@@ -223,6 +223,29 @@ async def test_proactive_check_speaks_when_all_gates_pass():
     await main.on_unload({})
 
 
+async def test_proactive_denied_speak_does_not_change_urge():
+    sdk = FakeSDK(handlers={("QvQChat", "speak"): {"ok": False, "reply": "limit"}})
+    main = make_main(sdk, sleep_hour=-1, wake_hour=-1)
+    await main.on_load({})
+    prime_chat(main)
+    before = main.urge.get(GKEY)
+    result = await main.proactive.check(now=2000.0)
+    assert result["spoke"] is False
+    assert main.urge.get(GKEY) < before
+    assert main.sdk.storage.get("QvQStalker:proactive:last_speak", {}) == {}
+    assert not any("QvQStalker:proactive:daily" in k for k in sdk.storage.keys())
+    await main.on_unload({})
+
+
+async def test_request_speak_denied_returns_error():
+    sdk = FakeSDK(handlers={("QvQChat", "speak"): {"ok": False, "reply": "limit"}, })
+    main = make_main(sdk)
+    await main.on_load({})
+    result = await main.request_speak(chat_key=GKEY, reason="测试")
+    assert result["ok"] is False and result["error"] == "limit"
+    await main.on_unload({})
+
+
 async def test_proactive_degrades_when_speak_missing():
     sdk = FakeSDK()  # 无 QvQChat.speak handler → call 抛错
     main = make_main(sdk, sleep_hour=-1, wake_hour=-1)

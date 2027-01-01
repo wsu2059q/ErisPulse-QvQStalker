@@ -273,14 +273,23 @@ class ProactiveLoop:
         try:
             if self.sdk is None:
                 raise RuntimeError("sdk unavailable")
-            await self.sdk.module.call(
+            result = await self.sdk.module.call(
                 "QvQChat", "speak",
                 chat_key=chat_key, reason=reason, prompt=prompt,
+                structured=True,
                 timeout=CALL_TIMEOUT,
             )
         except Exception as e:
             self._log("warning", texts.t("speak_failed", error=str(e)))
             self.urge.decay(chat_key, 0.5)  # 避免下一轮立即重试
+            return False
+        if isinstance(result, dict) and not result.get("ok"):
+            self._log("warning", texts.t("speak_failed", error=result.get("reply") or "denied"))
+            self.urge.decay(chat_key, 0.5)
+            return False
+        if not isinstance(result, dict) and not str(result or "").strip():
+            self._log("warning", texts.t("speak_failed", error="empty reply"))
+            self.urge.decay(chat_key, 0.5)
             return False
 
         # 成功：冲动释放 + 计数 + 记录开口时间（未回复冷却判断依据）
